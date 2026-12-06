@@ -134,12 +134,13 @@ def test_insufficient_evidence_handling_backend_and_dashboard(
     assert rep_small["status"] == "Insufficient evidence"
     assert rep_small["trust_score"] is None
 
-    # Verify Streamlit dashboard handles seasonal_naive cleanly on Explanation Reliability Monitor
+    # Verify clean 2-tab Streamlit dashboard handles seasonal_naive cleanly without ML SHAP perturbation
     at = AppTest.from_file("app.py", default_timeout=45)
     at.run()
     assert not at.exception
-    at.sidebar.selectbox[0].select("seasonal_naive").run()
+    at.selectbox[0].select("seasonal_naive").run()
     assert not at.exception
+    assert any("apply only when HistGradientBoosting (ML) is selected" in i.value for i in at.info)
 
 
 def _make_base_vector(values: list[float] | None = None) -> dict[str, float]:

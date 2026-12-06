@@ -161,18 +161,53 @@ def test_streamlit_app_model_and_date_switching_and_csv_export(
     require_model_artifacts,
     require_evaluation_outputs,
 ) -> None:
+    import numpy as np
+    from app import _build_hourly_demand_chart
+    from src.data_preprocessing import load_raw_data, preprocess_hourly_data
+
     at = AppTest.from_file("app.py", default_timeout=45)
     at.run()
     assert not at.exception
     assert len(at.title) >= 1
-    assert len(at.tabs) == 6
+    assert [t.label for t in at.tabs] == ["Forecast & Daily Plan", "Model Performance & Validation"]
+    assert at.date_input[0].value == dt.date(2012, 12, 28)
+    assert list(at.selectbox[0].options) == [
+        "HistGradientBoosting (ML) — Recommended",
+        "Seasonal Naive — Previous Week Baseline",
+    ]
     assert len(at.get("download_button")) >= 1
 
-    # Switch model across all 4 model families
-    for m_key in ("ml_rf", "classical_sar", "seasonal_naive", "ml_hgb"):
-        at.sidebar.selectbox[0].select(m_key).run()
-        assert not at.exception
+    hgb_total_text = at.metric[0].value
+
+    # Switch to Seasonal Naive — explanation & predictions update cleanly without error
+    at.selectbox[0].select("seasonal_naive").run()
+    assert not at.exception
+    naive_total_text = at.metric[0].value
+    assert naive_total_text != hgb_total_text
+    assert any("Seasonal Naive bases all 24 hours" in m.value for m in at.markdown)
+
+    # Switch back to HistGradientBoosting and test What-If slider + missing-hour date (2012-12-24)
+    at.selectbox[0].select("ml_hgb").run()
+    assert not at.exception
+    at.slider[0].set_value(10).run()
+    assert not at.exception
+    at.date_input[0].set_value(dt.date(2012, 12, 24)).run()
+    assert not at.exception
+
+    # Verify missing actual hours stay NaN (not 0.0) in the hourly demand chart
+    raw_df = load_raw_data()
+    hourly_df = preprocess_hourly_data(raw_df)
+    actual_dec24 = hourly_df.loc[hourly_df["dteday"] == "2012-12-24"].sort_values("hr")
+    dummy_pred = actual_dec24[["hr"]].copy()
+    dummy_pred["predicted_cnt"] = 100.0
+    dummy_pred["interval_low"] = 80.0
+    dummy_pred["interval_high"] = 120.0
+    fig = _build_hourly_demand_chart(dummy_pred, actual_dec24, "HistGradientBoosting (ML)")
+    actual_trace = [tr for tr in fig.data if tr.name == "Actual Recorded Rentals"][0]
+    assert np.isnan(actual_trace.y[4])
+    assert actual_trace.connectgaps is False
 
     # Switch date into historical 28-day backtesting window (Christmas Day 2012-12-25)
-    at.sidebar.date_input[0].set_value(dt.date(2012, 12, 25)).run()
+    at.date_input[0].set_value(dt.date(2012, 12, 25)).run()
     assert not at.exception
+    assert any("Holiday with Limited Historical Examples" in i.value for i in at.info)
