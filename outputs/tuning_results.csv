@@ -1,0 +1,12 @@
+model_family,config_id,estimator_type,params_json,val_mae,val_rmse,val_wape,runtime_sec,selected
+ml_hgb,hgb_lr03_d5,HistGradientBoostingRegressor,"{""l2_regularization"": 0.1, ""learning_rate"": 0.03, ""max_depth"": 5, ""max_iter"": 300, ""max_leaf_nodes"": 31}",50.1835,81.1805,0.2378,3.2136,False
+ml_hgb,hgb_lr05_d6,HistGradientBoostingRegressor,"{""l2_regularization"": 0.1, ""learning_rate"": 0.05, ""max_depth"": 6, ""max_iter"": 300, ""max_leaf_nodes"": 31}",51.1934,81.2208,0.2426,5.678,False
+ml_hgb,hgb_lr08_d7,HistGradientBoostingRegressor,"{""l2_regularization"": 1.0, ""learning_rate"": 0.08, ""max_depth"": 7, ""max_iter"": 250, ""max_leaf_nodes"": 45}",51.5796,81.6242,0.2444,7.0222,False
+ml_hgb,hgb_lr05_d4_reg,HistGradientBoostingRegressor,"{""l2_regularization"": 1.0, ""learning_rate"": 0.05, ""max_depth"": 4, ""max_iter"": 400, ""max_leaf_nodes"": 15}",50.8453,80.0164,0.2409,4.1842,True
+ml_rf,rf_n80_d10,RandomForestRegressor,"{""max_depth"": 10, ""min_samples_leaf"": 5, ""n_estimators"": 80}",52.717,85.2727,0.2498,22.0834,False
+ml_rf,rf_n100_d12,RandomForestRegressor,"{""max_depth"": 12, ""min_samples_leaf"": 5, ""n_estimators"": 100}",52.5598,84.9867,0.249,33.5297,False
+ml_rf,rf_n120_d14,RandomForestRegressor,"{""max_depth"": 14, ""min_samples_leaf"": 3, ""n_estimators"": 120}",51.7827,83.9051,0.2454,49.156,True
+classical_sar,sar_w14_ar6,ClassicalSeasonalARForecaster,"{""ar_alpha"": 10.0, ""ar_order"": 6, ""seasonal_window_days"": 14}",54.1753,87.2645,0.2567,2.4739,False
+classical_sar,sar_w28_ar12,ClassicalSeasonalARForecaster,"{""ar_alpha"": 10.0, ""ar_order"": 12, ""seasonal_window_days"": 28}",52.0574,85.9882,0.2467,2.4491,False
+classical_sar,sar_w28_ar24_reg,ClassicalSeasonalARForecaster,"{""ar_alpha"": 50.0, ""ar_order"": 24, ""seasonal_window_days"": 28}",51.6528,85.1755,0.2447,2.6073,True
+classical_sar,sar_w56_ar12,ClassicalSeasonalARForecaster,"{""ar_alpha"": 25.0, ""ar_order"": 12, ""seasonal_window_days"": 56}",57.2645,95.2018,0.2713,2.5001,False

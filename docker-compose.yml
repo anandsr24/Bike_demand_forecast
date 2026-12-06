@@ -1,0 +1,12 @@
+services:
+  bikeshare-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bikeshare-ai
+    ports:
+      - "8501:8501"
+    environment:
+      - PORT=8501
+      - LOKY_MAX_CPU_COUNT=2
+    restart: unless-stopped

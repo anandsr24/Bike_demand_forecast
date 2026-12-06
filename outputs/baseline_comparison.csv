@@ -1,0 +1,6 @@
+model_key,model,mae,rmse,wape,runtime_sec
+ml_hgb,HistGradientBoosting (ML),44.85,74.5,0.2792,8.348
+ml_rf,Random Forest (ML),46.34,74.8,0.2884,2.91
+classical_sar,Classical Seasonal AR (Time-Series),48.9,85.53,0.3044,2.604
+seasonal_naive,Seasonal Naive (Prev Week),62.88,110.18,0.3914,3.408
+simple_28d_hour_avg,28d Hourly Mean (Simple Benchmark),82.85,121.59,0.5157,0.523

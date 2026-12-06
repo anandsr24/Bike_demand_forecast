@@ -1,0 +1,84 @@
+{
+  "artifact_version": "2.0.0",
+  "created_at_utc": "2026-12-06T04:05:57.826643+00:00",
+  "random_seed": 42,
+  "dataset_rows_raw": 17379,
+  "dataset_rows_grid": 17544,
+  "splits": {
+    "train_start": "2011-01-01",
+    "train_end": "2012-11-05",
+    "val_start": "2012-11-06",
+    "val_end": "2012-12-03",
+    "test_start": "2012-12-04",
+    "test_end": "2012-12-31",
+    "train_days": 675,
+    "val_days": 28,
+    "test_days": 28
+  },
+  "weather_handling": "Approach 1: Exclude future target-day weather features (temp, atemp, hum, windspeed, weathersit) and sub-counts (casual, registered) because future weather is unavailable at forecast origin.",
+  "features": [
+    "hr",
+    "hr_sin",
+    "hr_cos",
+    "dow",
+    "dow_sin",
+    "dow_cos",
+    "mnth",
+    "mnth_sin",
+    "mnth_cos",
+    "is_weekend",
+    "holiday",
+    "workingday",
+    "lag_24h",
+    "lag_48h",
+    "lag_168h",
+    "lag_336h",
+    "same_hour_7d_mean",
+    "same_hour_28d_mean",
+    "same_hour_daytype_28d_mean",
+    "same_hour_daytype_28d_std",
+    "origin_last_24h_mean",
+    "origin_last_24h_std",
+    "origin_last_168h_mean",
+    "origin_last_3h_mean"
+  ],
+  "selected_models": {
+    "ml_hgb": {
+      "config_id": "hgb_lr05_d4_reg",
+      "estimator_type": "HistGradientBoostingRegressor",
+      "params": {
+        "learning_rate": 0.05,
+        "max_iter": 400,
+        "max_depth": 4,
+        "max_leaf_nodes": 15,
+        "l2_regularization": 1.0
+      }
+    },
+    "ml_rf": {
+      "config_id": "rf_n120_d14",
+      "estimator_type": "RandomForestRegressor",
+      "params": {
+        "n_estimators": 120,
+        "max_depth": 14,
+        "min_samples_leaf": 3
+      }
+    },
+    "classical_sar": {
+      "config_id": "sar_w28_ar24_reg",
+      "estimator_type": "ClassicalSeasonalARForecaster",
+      "params": {
+        "seasonal_window_days": 28,
+        "ar_order": 24,
+        "ar_alpha": 50.0
+      }
+    },
+    "seasonal_naive": {
+      "config_id": "prev_week_168h",
+      "estimator_type": "SeasonalNaiveForecaster",
+      "params": {
+        "seasonal_lag_hours": 168
+      }
+    }
+  },
+  "training_runtime_sec": 318.753
+}

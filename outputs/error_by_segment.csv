@@ -1,0 +1,17 @@
+model_key,model,segment_type,segment_value,n_hours,mae,rmse,wape
+ml_hgb,HistGradientBoosting (ML),Day Type,Weekday,478,43.0,75.11,0.2467
+ml_hgb,HistGradientBoosting (ML),Day Type,Weekend,192,49.46,72.95,0.3905
+ml_hgb,HistGradientBoosting (ML),Calendar Status,Ordinary Day,647,45.54,75.51,0.2763
+ml_hgb,HistGradientBoosting (ML),Calendar Status,Public Holiday,23,25.41,35.55,0.577
+ml_rf,Random Forest (ML),Day Type,Weekday,478,44.86,75.31,0.2573
+ml_rf,Random Forest (ML),Day Type,Weekend,192,50.04,73.51,0.3951
+ml_rf,Random Forest (ML),Calendar Status,Ordinary Day,647,45.69,74.66,0.2773
+ml_rf,Random Forest (ML),Calendar Status,Public Holiday,23,64.6,78.65,1.4668
+classical_sar,Classical Seasonal AR (Time-Series),Day Type,Weekday,478,46.82,88.46,0.2686
+classical_sar,Classical Seasonal AR (Time-Series),Day Type,Weekend,192,54.08,77.74,0.427
+classical_sar,Classical Seasonal AR (Time-Series),Calendar Status,Ordinary Day,647,48.73,85.7,0.2957
+classical_sar,Classical Seasonal AR (Time-Series),Calendar Status,Public Holiday,23,53.57,80.38,1.2163
+seasonal_naive,Seasonal Naive (Prev Week),Day Type,Weekday,478,67.06,118.65,0.3847
+seasonal_naive,Seasonal Naive (Prev Week),Day Type,Weekend,192,52.47,85.55,0.4143
+seasonal_naive,Seasonal Naive (Prev Week),Calendar Status,Ordinary Day,647,58.1,100.7,0.3525
+seasonal_naive,Seasonal Naive (Prev Week),Calendar Status,Public Holiday,23,197.35,261.48,4.4808

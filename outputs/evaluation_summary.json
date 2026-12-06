@@ -1,0 +1,11 @@
+{
+  "artifact_version": "2.0.0",
+  "test_start": "2012-12-04",
+  "test_end": "2012-12-31",
+  "test_days": 28,
+  "best_model_key": "ml_hgb",
+  "best_model_name": "HistGradientBoosting (ML)",
+  "total_evaluation_runtime_sec": 18.918,
+  "selection_rationale": "Selected based on the lowest chronological validation RMSE. Final test metrics are reported separately and were not used for model selection.",
+  "daily_interval_note": "Daily interval coverage (in_daily_band) compares actual_daily_cnt against matched_daily_interval_low/high computed from matched_predicted_daily_cnt (summed over observed hours only), while predicted_daily_cnt preserves the full 24-hour forecast total for operational display."
+}
