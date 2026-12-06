@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-BikeShare AI is an end-to-end, leakage-safe machine learning and time-series forecasting platform built on the **UCI Bike Sharing hourly dataset** (`data/hour.csv`). It predicts hourly system-wide bike rental demand for the next 24 hours from a strict midnight forecast origin, evaluates four forecasting approaches across a rolling 28-day chronological test window, delivers exact additive Explainable AI with live perturbation fidelity checks, quantifies empirical uncertainty separately from out-of-distribution warnings, and provides an interactive 5-section Streamlit + Plotly dashboard ready for Docker, CI/CD, and Streamlit Community Cloud.
+BikeShare AI is an end-to-end, leakage-safe machine learning and time-series forecasting platform built on the **UCI Bike Sharing hourly dataset** (`data/hour.csv`). It predicts hourly system-wide bike rental demand for the next 24 hours from a strict midnight forecast origin, evaluates four forecasting approaches across a rolling 28-day chronological test window, delivers exact additive Explainable AI with live perturbation fidelity checks, quantifies empirical uncertainty separately from out-of-distribution warnings, and provides an interactive 2-tab Streamlit + Plotly planning dashboard ready for Docker, CI/CD, and Streamlit Community Cloud.
 
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
     D --> E["4 Models: HGB | RF | Classical SAR | Seasonal Naive"]
     E --> F["Rolling 28-Day Evaluation & Breakdowns"]
     E --> G["Shapley XAI, Fidelity Check & Uncertainty"]
-    F --> H["5-Section Streamlit + Plotly Dashboard"]
+    F --> H["2-Tab Streamlit + Plotly Planning Dashboard"]
     G --> H
 ```
 
@@ -105,21 +105,21 @@ See [MODEL_COMPARISON.md](MODEL_COMPARISON.md) for segmented Weekday/Weekend/Hol
 
 ### Explanation Reliability Monitor (`src/explainability/`)
 
-- **What It Does & Why It Is Useful:** Rather than blindly displaying feature importances, the **Explanation Reliability Monitor** (Tab 3 in `app.py`) audits whether the model's explanations are faithful to actual model behavior, stable under realistic small input jitter, and consistent across comparable held-out validation hours (`2012-11-06` to `2012-12-03`).
+- **What It Does & Why It Is Useful:** Rather than blindly displaying feature importances, the **Explanation Reliability Monitor** (available under **Model Performance & Validation → G. Explanation Validation**) audits whether the model's explanations are faithful to actual model behavior, stable under realistic small input jitter, and consistent across comparable held-out validation hours (`2012-11-06` to `2012-12-03`).
 - **Composite Explanation Trust Score Formula:**
   $$\text{Explanation Trust Score} = 0.40 \times \text{Fidelity} + 0.35 \times \text{Stability} + 0.25 \times \text{Validation Consistency}$$
   Operational display categories: `85–100` High, `70–84` Good, `50–69` Moderate, `<50` Low (`Insufficient evidence` when a model lacks tabular feature attributions, such as `Seasonal Naive` or `Classical Seasonal AR`).
 - **Three Component Definitions (0–100 scale):**
-  1. **Explanation Fidelity (`src/explainability/fidelity.py`):** Combines additive Shapley efficiency reconciliation (`Prediction` vs `Baseline + Sum`) with single-group diagnostic perturbations comparing actual model prediction changes against the perturbed group's contribution shift.
+  1. **Explanation Fidelity (`src/explainability/fidelity.py`):** Scores 40% additive Shapley efficiency reconciliation (baseline prediction vs. baseline + sum, and perturbed prediction change vs. the sum of all group contribution deltas) and 60% behavioral directional alignment (`directional_agreement_rate` for non-trivial prediction changes).
   2. **Explanation Stability (`src/explainability/stability.py`):** Applies 3 realistic `±3%` bounded perturbations on continuous pre-origin demand features (preserving cyclical geometry and valid bounds) and measures mean cosine similarity between original and perturbed 8-group Shapley vectors.
   3. **Validation Consistency (`src/explainability/consistency.py`):** Groups held-out validation observations into comparable `(time_regime, weekday/weekend)` cohorts (excluding degenerate zero-attribution cohorts) and measures leave-one-out within-cohort cosine similarity against peer Shapley vectors.
 - **Measured Validation Reliability (`sample_size=24` stratified, `264` perturbation tests, `seed=42`, zero test-set leakage):**
-  - `HistGradientBoosting (ml_hgb)`: **Trust Score `92.11 / 100`** (`High explanation reliability`) — Fidelity `96.51`, Stability `98.88`, Consistency `75.59` (`5.49s`)
-  - `Random Forest (ml_rf)`: **Trust Score `90.31 / 100`** (`High explanation reliability`) — Fidelity `96.76`, Stability `97.96`, Consistency `69.26` (`8.92s`)
+  - `HistGradientBoosting (ml_hgb)`: **Trust Score `92.09 / 100`** (`High explanation reliability`) — Fidelity `96.47`, Stability `98.88`, Consistency `75.59` (`5.66s`)
+  - `Random Forest (ml_rf)`: **Trust Score `90.33 / 100`** (`High explanation reliability`) — Fidelity `96.82`, Stability `97.96`, Consistency `69.26` (`9.08s`)
   - `Classical Seasonal AR` & `Seasonal Naive`: `Insufficient evidence` (no manufactured score)
-- **Interactive Perturbation Demonstration ("Test How Much You Can Trust This Explanation"):** Inside Tab 3, users select any forecast hour (`00:00–23:00`), view the original prediction and top 3 explanatory feature groups, perturb either numeric demand signals (via bounded sliders) or categorical inputs (`holiday`, `is_weekend`, `mnth` via selectors with automatic cyclical/workingday synchronization) on a temporary input copy, and inspect the recalculated prediction, contribution delta, and explanation cosine similarity.
+- **Interactive Perturbation Demonstration ("Test How Much You Can Trust This Explanation"):** Inside **Forecast & Daily Plan** under the **"Advanced: What-If Simulator & Explanation Check"** expander, users can select any forecast hour (`00:00–23:00`), adjust a cited historical demand input on a temporary copy, and verify that the recalculated prediction and attribution move in the direction claimed by the plain-language explanation.
 - **Important Limitations:** The Explanation Trust Score evaluates explanation reliability—it is **not** forecast accuracy, the probability that a prediction is true, or a causal confidence score. Interactive perturbation operates on a temporary input copy as a diagnostic check, not a real-world causal simulation.
-- **How to Run:** Launch `streamlit run app.py` and open **3. Explanation Reliability Monitor**, or inspect programmatically via `compute_explanation_reliability_report(...)` in `src/explainability/reliability.py`.
+- **How to Run:** Launch `streamlit run app.py` and open **Model Performance & Validation → G. Explanation Validation**, or inspect programmatically via `compute_explanation_reliability_report(...)` in `src/explainability/reliability.py`.
 
 ---
 
@@ -154,7 +154,7 @@ pytest -m "not integration" -v
 # Run full automated test suite (unit + saved-artifact integration tests)
 pytest -v
 
-# Launch 6-section Streamlit dashboard
+# Launch 2-tab Streamlit planning dashboard
 streamlit run app.py
 ```
 
@@ -180,15 +180,14 @@ docker compose logs
 
 ---
 
-## 14. Screenshots
+## 14. Demo Video & Screenshots
+
+- **Demo Video (3–5 minutes):** [Add unlisted YouTube / Loom / MP4 link here]
+- **Live App:** [Add Streamlit Community Cloud URL here]
 
 *Placeholders for submission screenshots:*
-- `[Screenshot 1: Overview — 24h Forecast, What-If Simulator, Peak Hours & Operator Actions]`
-- `[Screenshot 2: Explainable AI — Additive Shapley Attribution, Global Importance & Fidelity Check]`
-- `[Screenshot 3: Explanation Reliability Monitor — Composite Trust Score (92.1/100), Radar Breakdown, Feature Reliability & Interactive Perturbation Lab]`
-- `[Screenshot 4: Model Lab — Validation vs. Test Comparison & Accuracy/Runtime Trade-Off]`
-- `[Screenshot 5: Demand Insights — Hourly Heatmap, Weekday/Weekend, Monthly & Trend Charts]`
-- `[Screenshot 6: Model Reliability — 28-Day Daily Backtest, Residuals, Hourly Error Heatmap & Coverage]`
+- `Tab 1 — Forecast & Daily Plan`: Historical date selector, model selector, KPI cards, unusual-day/holiday cautions, 24-hour predicted vs. actual chart with 80% uncertainty band, top 3 peak hours, plain-language day & peak explanations, operator rebalancing actions, and collapsed What-If & Explanation Check.
+- `Tab 2 — Model Performance & Validation`: 4-model validation vs. test comparison table, model selection justification, 11-configuration tuning table, leakage & input safeguards, empirical interval coverage, Explanation Reliability Monitor (`92.11 / 100`), and collapsed diagnostic plots.
 
 ---
 

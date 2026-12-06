@@ -179,26 +179,37 @@ def test_streamlit_app_model_and_date_switching_and_csv_export(
 
     hgb_total_text = at.metric[0].value
 
-    # Switch to Seasonal Naive — explanation & predictions update cleanly without error
+    # Switch to Seasonal Naive — explanation updates & Day-type override is disabled
     at.selectbox[0].select("seasonal_naive").run()
     assert not at.exception
     naive_total_text = at.metric[0].value
     assert naive_total_text != hgb_total_text
     assert any("Seasonal Naive bases all 24 hours" in m.value for m in at.markdown)
+    assert at.selectbox[2].disabled is True
 
-    # Switch back to HistGradientBoosting and test What-If slider + missing-hour date (2012-12-24)
+    # Switch back to HistGradientBoosting, test What-If slider updates immediately on same rerun & resets immediately
     at.selectbox[0].select("ml_hgb").run()
     assert not at.exception
-    at.slider[0].set_value(10).run()
+    assert at.selectbox[2].disabled is False
+    assert not any("Active What-If Scenario" in i.value for i in at.info)
+
+    at.slider[0].set_value(15).run()
     assert not at.exception
+    assert any("Active What-If Scenario" in i.value for i in at.info)
+
+    # Reset via Reset button restores baseline immediately on the same rerun
+    at.button[0].click().run()
+    assert not at.exception
+    assert not any("Active What-If Scenario" in i.value for i in at.info)
+
     at.date_input[0].set_value(dt.date(2012, 12, 24)).run()
     assert not at.exception
 
-    # Verify missing actual hours stay NaN (not 0.0) in the hourly demand chart
+    # Verify missing actual hours stay NaN (not 0.0) in both hourly demand chart and CSV export data
     raw_df = load_raw_data()
     hourly_df = preprocess_hourly_data(raw_df)
     actual_dec24 = hourly_df.loc[hourly_df["dteday"] == "2012-12-24"].sort_values("hr")
-    dummy_pred = actual_dec24[["hr"]].copy()
+    dummy_pred = actual_dec24[["hr", "timestamp", "dteday", "is_weekend", "holiday", "workingday"]].copy()
     dummy_pred["predicted_cnt"] = 100.0
     dummy_pred["interval_low"] = 80.0
     dummy_pred["interval_high"] = 120.0
@@ -207,7 +218,65 @@ def test_streamlit_app_model_and_date_switching_and_csv_export(
     assert np.isnan(actual_trace.y[4])
     assert actual_trace.connectgaps is False
 
+    export_check = dummy_pred.merge(
+        actual_dec24[["timestamp", "cnt_observed"]], on="timestamp", how="left"
+    ).rename(columns={"cnt_observed": "actual_cnt"})
+    assert np.isnan(export_check.loc[export_check["hr"] == 4, "actual_cnt"].iloc[0])
+
+    # Verify predictions.csv preserves NaN for missing actuals (2012-12-24 04:00 & 2012-12-25 03:00)
+    preds_csv = pd.read_csv(OUTPUTS_DIR / "predictions.csv")
+    miss_rows = preds_csv.loc[~preds_csv["is_observed"].fillna(False), "actual_cnt"]
+    assert miss_rows.isna().all()
+
     # Switch date into historical 28-day backtesting window (Christmas Day 2012-12-25)
     at.date_input[0].set_value(dt.date(2012, 12, 25)).run()
     assert not at.exception
     assert any("Holiday with Limited Historical Examples" in i.value for i in at.info)
+
+
+def test_what_if_seasonal_naive_day_type_disabled_holiday_inference_and_24h_contract(
+    synthetic_ml_bundle,
+) -> None:
+    import pytest
+    from src.data_preprocessing import build_calendar_frame
+    from src.forecasting import ClassicalSeasonalARForecaster
+
+    ml_model, _, _ = synthetic_ml_bundle
+    ts = pd.date_range("2012-11-25 00:00:00", periods=40 * 24, freq="h")
+    hist = build_calendar_frame(ts)
+    hist["cnt_observed"] = 80.0 + hist["hr"].astype(float) * 3.0
+    hist["cnt"] = hist["cnt_observed"]
+    hist["is_observed"] = True
+    origin = pd.Timestamp("2013-01-01 00:00:00")
+
+    # 1. Seasonal Naive must reject non-default day_type_override cleanly
+    with pytest.raises(ValueError, match="day_type_override is unavailable for seasonal_naive"):
+        simulate_what_if_forecast(
+            hist,
+            origin,
+            "seasonal_naive",
+            SeasonalNaiveForecaster(),
+            day_type_override="Force Weekend",
+        )
+
+    # 2. holiday_dates=None must preserve inferred/extended US holidays (Christmas 2012-12-25 -> holiday==1)
+    hist_snap = hist.copy(deep=True)
+    res_inferred_hol = simulate_what_if_forecast(
+        hist, origin, "ml_hgb", ml_model, holiday_dates=None
+    )
+    assert int(res_inferred_hol.forecast_df["holiday"].iloc[0]) == 1
+    pd.testing.assert_frame_equal(hist, hist_snap)
+
+    # 3. All synthetic models return 24 ordered, non-negative hourly predictions
+    sar = ClassicalSeasonalARForecaster(seasonal_window_days=14, ar_order=6).fit(
+        hist.loc[hist["timestamp"] < origin]
+    )
+    for key, obj in [
+        ("ml_hgb", ml_model),
+        ("seasonal_naive", SeasonalNaiveForecaster()),
+        ("classical_sar", sar),
+    ]:
+        out = generate_24h_forecast(hist, origin, key, obj)
+        assert len(out.forecast_df) == 24
+        assert list(out.forecast_df["hr"]) == list(range(24))
+        assert (out.forecast_df["predicted_cnt"] >= 0.0).all()

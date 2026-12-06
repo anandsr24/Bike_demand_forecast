@@ -448,11 +448,22 @@ def simulate_what_if_forecast(
         scenario_hist.loc[obs_mask, "cnt"] = scenario_hist.loc[obs_mask, "cnt"].astype(float) * scale
 
     target_date_str = origin.strftime("%Y-%m-%d")
-    scen_holidays = set(holiday_dates) if holiday_dates is not None else set()
+    if holiday_dates is not None:
+        scen_holidays = set(holiday_dates)
+    elif "dteday" in scenario_hist.columns and "holiday" in scenario_hist.columns:
+        scen_holidays = extract_observed_holidays(scenario_hist)
+    else:
+        scen_holidays = set()
+
     if holiday_override is True:
         scen_holidays.add(target_date_str)
     elif holiday_override is False:
         scen_holidays.discard(target_date_str)
+
+    if model_key == "seasonal_naive" and day_type_override != "Calendar default":
+        raise ValueError(
+            "day_type_override is unavailable for seasonal_naive because it copies exact 7-day-prior same-hour observations."
+        )
 
     if model_key in ("ml_hgb", "ml_rf"):
         feat_df = build_forecast_features(

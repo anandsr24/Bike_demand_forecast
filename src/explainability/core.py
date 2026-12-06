@@ -88,7 +88,8 @@ def explain_daily_demand(
         comp_label = f"Same weekday 7 days prior ({prev_week_date.strftime('%Y-%m-%d')})"
 
     diff = pred_total - comp_total
-    pct_change = (diff / comp_total * 100.0) if comp_total > 0 else 0.0
+    has_valid_comp = bool(np.isfinite(comp_total) and comp_total > 0.0)
+    pct_change = (diff / comp_total * 100.0) if has_valid_comp else 0.0
 
     actual_total: float | None = None
     if actual_day_df is not None and not actual_day_df.empty:
@@ -105,12 +106,19 @@ def explain_daily_demand(
     day_kind = "public holiday" if is_holiday else ("weekend" if is_weekend else "working weekday")
 
     direction_word = "higher" if diff >= 0 else "lower"
-    plain_english = (
-        f"For {forecast_res.target_date.strftime('%A, %Y-%m-%d')} ({day_kind}), "
-        f"{forecast_res.model_name} forecasts {pred_total:,.0f} total bike rentals "
-        f"({abs(diff):,.0f} bikes / {abs(pct_change):.1f}% {direction_word} than {comp_label}: "
-        f"{comp_total:,.0f} observed rentals)."
-    )
+    if has_valid_comp:
+        plain_english = (
+            f"For {forecast_res.target_date.strftime('%A, %Y-%m-%d')} ({day_kind}), "
+            f"{forecast_res.model_name} forecasts {pred_total:,.0f} total bike rentals "
+            f"({abs(diff):,.0f} bikes / {abs(pct_change):.1f}% {direction_word} than {comp_label}: "
+            f"{comp_total:,.0f} observed rentals)."
+        )
+    else:
+        plain_english = (
+            f"For {forecast_res.target_date.strftime('%A, %Y-%m-%d')} ({day_kind}), "
+            f"{forecast_res.model_name} forecasts {pred_total:,.0f} total bike rentals "
+            f"(comparable baseline total unavailable or zero)."
+        )
     if actual_total is not None:
         err = pred_total - actual_total
         plain_english += (
@@ -275,11 +283,15 @@ def extract_top_peak_hours(
         wday = int(row.workingday)
         pred = float(row.predicted_cnt)
         hist_slot = w28.loc[(w28["hr"] == hr) & (w28["workingday"] == wday), "cnt"]
-        hist_avg = (
-            float(hist_slot.mean())
-            if not hist_slot.empty
-            else float(avail.loc[avail["hr"] == hr, "cnt"].mean())
-        )
+        hr_all = avail.loc[avail["hr"] == hr, "cnt"]
+        if not hist_slot.empty:
+            hist_avg = float(hist_slot.mean())
+        elif not hr_all.empty:
+            hist_avg = float(hr_all.mean())
+        elif not avail.empty:
+            hist_avg = float(avail["cnt"].mean())
+        else:
+            hist_avg = 0.0
 
         if forecast_res.model_key == "seasonal_naive":
             src_ts = getattr(row, "naive_source_ts", "1 week prior")

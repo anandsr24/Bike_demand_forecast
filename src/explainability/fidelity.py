@@ -23,6 +23,7 @@ class FidelityReport:
     directional_agreement_rate: float
     feature_fidelity: dict[str, float]
     methodology: str
+    mean_single_group_diagnostic_diff: float = 0.0
 
 
 def _apply_group_diagnostic_perturbation(row_df: pd.DataFrame, group_name: str) -> pd.DataFrame:
@@ -121,49 +122,72 @@ def evaluate_explanation_fidelity(
         ml_model, pert_batch_df, background_df, n_bg=n_bg
     )
 
-    group_norm_errs: dict[str, list[float]] = {g: [] for g in group_names}
-    all_raw_errs: list[float] = []
-    all_norm_errs: list[float] = []
+    group_total_delta_errs: dict[str, list[float]] = {g: [] for g in group_names}
+    group_dir_matches: dict[str, list[bool]] = {g: [] for g in group_names}
+    all_total_delta_abs_errs: list[float] = []
+    all_total_delta_norm_errs: list[float] = []
+    single_group_diag_diffs: list[float] = []
     dir_matches: list[bool] = []
 
     for (idx, g_name), pert_vec, pert_pred in zip(pert_meta, pert_vectors, pert_preds):
         orig_vec = base_vectors[idx]
         orig_pred = base_preds[idx]
-        actual_delta = pert_pred - orig_pred
-        expl_delta = pert_vec[g_name] - orig_vec[g_name]
-        abs_err = abs(actual_delta - expl_delta)
-        norm_err = abs_err / max(abs(actual_delta), scale_floor)
+        actual_delta = float(pert_pred - orig_pred)
 
-        group_norm_errs[g_name].append(norm_err)
-        all_raw_errs.append(abs_err)
-        all_norm_errs.append(norm_err)
+        # Efficiency reconciliation compares prediction delta against the SUM of all group deltas
+        total_expl_delta = float(
+            sum(float(pert_vec[g]) - float(orig_vec[g]) for g in group_names)
+        )
+        total_delta_abs_err = abs(actual_delta - total_expl_delta)
+        total_delta_norm_err = total_delta_abs_err / max(abs(actual_delta), scale_floor)
+
+        # Single-group delta is tracked separately as diagnostic info (never assumed equal to full pred delta)
+        group_expl_delta = float(pert_vec[g_name]) - float(orig_vec[g_name])
+        single_group_diag_diffs.append(abs(actual_delta - group_expl_delta))
+
+        group_total_delta_errs[g_name].append(total_delta_norm_err)
+        all_total_delta_abs_errs.append(total_delta_abs_err)
+        all_total_delta_norm_errs.append(total_delta_norm_err)
         if abs(actual_delta) > 2.0:
-            dir_matches.append(
-                (actual_delta > 0 and expl_delta > 0) or (actual_delta < 0 and expl_delta < 0)
+            aligned = (actual_delta > 0 and group_expl_delta > 0) or (
+                actual_delta < 0 and group_expl_delta < 0
             )
+            dir_matches.append(aligned)
+            group_dir_matches[g_name].append(aligned)
+
     test_count = len(pert_meta)
 
     mean_rel_recon = float(np.mean(rel_recon_errs)) if rel_recon_errs else 0.0
-    mean_norm_pert = float(np.mean(all_norm_errs)) if all_norm_errs else 1.0
-    recon_score = 100.0 * max(0.0, 1.0 - mean_rel_recon)
-    pert_score = 100.0 * max(0.0, 1.0 - mean_norm_pert)
-    overall_score = float(np.clip(0.40 * recon_score + 0.60 * pert_score, 0.0, 100.0))
+    mean_norm_total_delta = float(np.mean(all_total_delta_norm_errs)) if all_total_delta_norm_errs else 0.0
+    combined_eff_err = 0.5 * mean_rel_recon + 0.5 * mean_norm_total_delta
+    recon_score = 100.0 * max(0.0, 1.0 - combined_eff_err)
 
-    feature_fidelity = {
-        g: round(float(np.clip(100.0 * max(0.0, 1.0 - np.mean(errs)), 0.0, 100.0)), 2)
-        for g, errs in group_norm_errs.items()
-    }
+    dir_rate = float(np.mean(dir_matches)) if dir_matches else 1.0
+    directional_score = 100.0 * dir_rate
+
+    # 40% additive efficiency (baseline + perturbed total-sum reconciliation) + 60% behavioral directional alignment
+    overall_score = float(np.clip(0.40 * recon_score + 0.60 * directional_score, 0.0, 100.0))
+
+    feature_fidelity: dict[str, float] = {}
+    for g in group_names:
+        g_recon = 100.0 * max(0.0, 1.0 - float(np.mean(group_total_delta_errs[g])))
+        g_dir = float(np.mean(group_dir_matches[g])) if group_dir_matches[g] else 1.0
+        feature_fidelity[g] = round(
+            float(np.clip(0.40 * g_recon + 0.60 * (100.0 * g_dir), 0.0, 100.0)), 2
+        )
 
     return FidelityReport(
         score=round(overall_score, 2),
         perturbation_test_count=test_count,
-        mean_prediction_change_error=round(float(np.mean(all_raw_errs)), 2),
+        mean_prediction_change_error=round(float(np.mean(all_total_delta_abs_errs)), 4),
         mean_reconciliation_error=round(float(np.mean(base_recon_errs)), 5),
-        directional_agreement_rate=round(float(np.mean(dir_matches)) if dir_matches else 1.0, 4),
+        directional_agreement_rate=round(dir_rate, 4),
         feature_fidelity=feature_fidelity,
+        mean_single_group_diagnostic_diff=round(float(np.mean(single_group_diag_diffs)), 2),
         methodology=(
-            "Combines additive Shapley efficiency reconciliation (Prediction vs Baseline + Sum) "
-            "with single-group diagnostic perturbations comparing model prediction delta against the "
-            "perturbed group's contribution shift (capturing interaction spillover)."
+            "Scores 40% additive Shapley efficiency (baseline reconciliation plus perturbed prediction delta vs. "
+            "sum of all group attribution deltas) and 60% behavioral directional alignment "
+            "(directional_agreement_rate directly contributes 60% for perturbations with |delta| > 2.0; "
+            "single-group delta magnitudes are tracked separately as diagnostics)."
         ),
     )

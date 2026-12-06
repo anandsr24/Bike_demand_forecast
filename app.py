@@ -429,6 +429,47 @@ def _render_reliability_warnings(uncertainty_info: dict[str, Any]) -> None:
             st.warning(f"**Caution — {w_type}:** {warn['detail']}", icon=":material/warning:")
 
 
+def _reset_what_if_keys(hol_key: str, dt_key: str, scale_key: str) -> None:
+    """Reset What-If widget session keys before widget re-instantiation."""
+    st.session_state[hol_key] = "Calendar default"
+    st.session_state[dt_key] = "Calendar default"
+    st.session_state[scale_key] = 0
+
+
+def _compute_what_if_scenario(
+    avail_history: pd.DataFrame,
+    target_ts: pd.Timestamp,
+    selected_model_key: str,
+    model_obj: Any,
+    holidays: set[str],
+    hol_opt: str,
+    dt_opt: str,
+    scale_pct: int | float,
+) -> Any | None:
+    """Compute an in-memory What-If scenario if any override deviates from default."""
+    hol_override = (
+        True
+        if hol_opt == "Force Public Holiday"
+        else (False if hol_opt == "Force Non-Holiday" else None)
+    )
+    effective_dt = "Calendar default" if selected_model_key == "seasonal_naive" else dt_opt
+    scenario_active = (
+        hol_override is not None or effective_dt != "Calendar default" or float(scale_pct) != 0.0
+    )
+    if not scenario_active:
+        return None
+    return simulate_what_if_forecast(
+        history_df=avail_history,
+        forecast_origin=target_ts,
+        model_key=selected_model_key,
+        model_obj=model_obj,
+        holiday_dates=holidays,
+        holiday_override=hol_override,
+        day_type_override=effective_dt,
+        recent_demand_scale_pct=float(scale_pct),
+    )
+
+
 def _render_forecast_tab(
     hourly_df: pd.DataFrame,
     holidays: set[str],
@@ -487,6 +528,31 @@ def _render_forecast_tab(
     mae_match = metrics_df.loc[metrics_df["model_key"] == selected_model_key, "mae"]
     test_mae_str = f"{float(mae_match.iloc[0]):.2f}" if not mae_match.empty else "N/A"
 
+    # Evaluate What-If controls BEFORE rendering KPIs, chart, and explanation so all stay synchronized
+    hol_key = f"wf_hol_{date_str}_{selected_model_key}"
+    dt_key = f"wf_dt_{date_str}_{selected_model_key}"
+    scale_key = f"wf_scale_{date_str}_{selected_model_key}"
+    if selected_model_key == "seasonal_naive" and st.session_state.get(dt_key) != "Calendar default":
+        st.session_state[dt_key] = "Calendar default"
+
+    cur_hol_opt = str(st.session_state.get(hol_key, "Calendar default"))
+    cur_dt_opt = (
+        "Calendar default"
+        if selected_model_key == "seasonal_naive"
+        else str(st.session_state.get(dt_key, "Calendar default"))
+    )
+    cur_scale_pct = int(st.session_state.get(scale_key, 0))
+    scenario_res = _compute_what_if_scenario(
+        avail_history=avail_history,
+        target_ts=target_ts,
+        selected_model_key=selected_model_key,
+        model_obj=models[selected_model_key],
+        holidays=holidays,
+        hol_opt=cur_hol_opt,
+        dt_opt=cur_dt_opt,
+        scale_pct=cur_scale_pct,
+    )
+
     # C. Four Main KPI Cards
     k1, k2, k3, k4 = st.columns(4)
     with k1:
@@ -517,8 +583,14 @@ def _render_forecast_tab(
     # G. Forecast Reliability Warning (compact; displayed only when triggered)
     _render_reliability_warnings(uncertainty_info)
 
-    # Preview What-If overlay if active inside bottom expander
-    scenario_res = st.session_state.get(f"_what_if_preview_{date_str}_{selected_model_key}")
+    if scenario_res is not None:
+        scen_diff_banner = scenario_res.total_predicted - daily_summary["predicted_total"]
+        st.info(
+            f"**Active What-If Scenario:** Adjusted daily forecast is **{scenario_res.total_predicted:,.0f}** "
+            f"rentals (**{scen_diff_banner:+,.0f}** vs. baseline **{daily_summary['predicted_total']:,.0f}**). "
+            "Reset What-If controls below to clear the overlay.",
+            icon=":material/science:",
+        )
 
     # D. Hourly Demand Forecast Chart
     with st.container(border=True):
@@ -583,12 +655,25 @@ def _render_forecast_tab(
     with st.container(border=True):
         st.markdown("**1. Daily demand explanation**")
         direction = "higher" if daily_summary["difference"] >= 0 else "lower"
-        st.write(
-            f"Expected total demand ({daily_summary['predicted_total']:,.0f} rentals) is **{direction}** than "
-            f"{daily_summary['comparable_label'].lower()} ({daily_summary['comparable_total']:,.0f} rentals) — "
-            f"a difference of approximately **{abs(daily_summary['difference']):,.0f} rentals** "
-            f"({daily_summary['pct_change']:+.1f}%)."
-        )
+        if daily_summary["comparable_total"] > 0:
+            st.write(
+                f"Expected total demand ({daily_summary['predicted_total']:,.0f} rentals) is **{direction}** than "
+                f"{daily_summary['comparable_label'].lower()} ({daily_summary['comparable_total']:,.0f} rentals) — "
+                f"a difference of approximately **{abs(daily_summary['difference']):,.0f} rentals** "
+                f"({daily_summary['pct_change']:+.1f}%)."
+            )
+        else:
+            st.write(
+                f"Expected total demand is **{daily_summary['predicted_total']:,.0f} rentals** "
+                "(comparable baseline total unavailable or zero)."
+            )
+        if scenario_res is not None:
+            scen_diff_txt = scenario_res.total_predicted - daily_summary["predicted_total"]
+            st.caption(
+                f"Note: The active What-If overlay alters the daily total from {daily_summary['predicted_total']:,.0f} "
+                f"to **{scenario_res.total_predicted:,.0f}** rentals ({scen_diff_txt:+,.0f}); "
+                "the breakdown below explains the original baseline forecast."
+            )
 
         if selected_model_key == "seasonal_naive":
             f_df = forecast_res.forecast_df
@@ -645,55 +730,53 @@ def _render_forecast_tab(
         )
         w1, w2, w3 = st.columns(3)
         with w1:
-            hol_opt = st.selectbox(
+            st.selectbox(
                 "Holiday status",
                 options=["Calendar default", "Force Public Holiday", "Force Non-Holiday"],
-                key=f"wf_hol_{date_str}_{selected_model_key}",
+                key=hol_key,
             )
         with w2:
-            dt_opt = st.selectbox(
+            st.selectbox(
                 "Day-type override",
                 options=["Calendar default", "Force Weekday", "Force Weekend"],
-                key=f"wf_dt_{date_str}_{selected_model_key}",
+                disabled=(selected_model_key == "seasonal_naive"),
+                key=dt_key,
+                help=(
+                    "Unavailable for Seasonal Naive because it copies exact prior-week same-hour observations."
+                    if selected_model_key == "seasonal_naive"
+                    else "Override weekday vs. weekend calendar encoding for the target day."
+                ),
             )
         with w3:
-            scale_pct = st.slider(
+            st.slider(
                 "Recent demand adjustment (%)",
                 min_value=-30,
                 max_value=30,
                 value=0,
                 step=5,
-                key=f"wf_scale_{date_str}_{selected_model_key}",
+                key=scale_key,
             )
 
-        hol_override = (
-            True
-            if hol_opt == "Force Public Holiday"
-            else (False if hol_opt == "Force Non-Holiday" else None)
-        )
-        scenario_active = hol_override is not None or dt_opt != "Calendar default" or scale_pct != 0
-        if scenario_active:
-            scen_res = simulate_what_if_forecast(
-                history_df=avail_history,
-                forecast_origin=target_ts,
-                model_key=selected_model_key,
-                model_obj=models[selected_model_key],
-                holiday_dates=holidays,
-                holiday_override=hol_override,
-                day_type_override=dt_opt,
-                recent_demand_scale_pct=float(scale_pct),
+        if selected_model_key == "seasonal_naive":
+            st.caption(
+                "Day-type override is disabled for Seasonal Naive because it directly repeats observed counts from 7 days earlier."
             )
-            st.session_state[f"_what_if_preview_{date_str}_{selected_model_key}"] = scen_res
-            scen_diff = scen_res.total_predicted - daily_summary["predicted_total"]
+
+        if scenario_res is not None:
+            scen_diff = scenario_res.total_predicted - daily_summary["predicted_total"]
             s1, s2, s3 = st.columns(3)
             with s1:
                 st.metric("Original Daily Forecast", f"{daily_summary['predicted_total']:,.0f}", border=True)
             with s2:
-                st.metric("Adjusted Daily Forecast", f"{scen_res.total_predicted:,.0f}", border=True)
+                st.metric("Adjusted Daily Forecast", f"{scenario_res.total_predicted:,.0f}", border=True)
             with s3:
                 st.metric("Difference", f"{scen_diff:+,.0f} rentals", border=True)
-        else:
-            st.session_state.pop(f"_what_if_preview_{date_str}_{selected_model_key}", None)
+            st.button(
+                "Reset What-If Scenario",
+                key=f"wf_reset_{date_str}_{selected_model_key}",
+                on_click=_reset_what_if_keys,
+                args=(hol_key, dt_key, scale_key),
+            )
 
         st.divider()
         st.markdown("**Explanation Fidelity Check**")
@@ -714,10 +797,9 @@ def _render_forecast_tab(
 
         if selected_model_key == "ml_hgb":
             st.divider()
-            st.markdown("**ML Single-Factor Perturbation Check**")
+            st.markdown("**Single-feature sensitivity check — changes one model input while keeping other inputs fixed.**")
             st.caption(
-                "Test how changing one input affects the ML forecast and attribution for a chosen hour "
-                "(diagnostic check only — not proof of causality)."
+                "Diagnostic check on a temporary copy of the selected hour — not a realistic real-world scenario or proof of causation."
             )
             default_hr = int(peaks[0]["hr"])
             p_c1, p_c2 = st.columns([1, 2])
