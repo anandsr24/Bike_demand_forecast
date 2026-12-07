@@ -128,6 +128,7 @@ Deployed on **Streamlit Community Cloud** using repository-relative paths, pinne
 
 - **Live App:** [bikedemandforecast.streamlit.app](https://bikedemandforecast.streamlit.app/)
 - **Source Repository:** [github.com/anandsr24/Bike_demand_forecast](https://github.com/anandsr24/Bike_demand_forecast)
+- **Demo / Walkthrough:** [View on Google Drive](https://drive.google.com/file/d/1_oUYEtaxCCKmS2ptAAyflU2irkTRdf6n/view?usp=drivesdk)
 ---
 
 ## Limitations
